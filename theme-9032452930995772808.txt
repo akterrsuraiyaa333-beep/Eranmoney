@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Earn Mini App</title>
+
+<!-- ১) Telegram Mini App SDK (এটা থাকতেই হবে) -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<!-- ২) Monetag script -->
+<script src='//libtl.com/sdk.js' data-zone='12379096' data-sdk='show_12379096'></script>
+
+<style>
+:root{
+  --bg:#0f1a17; --card:#172823; --line:#244037; --text:#eaf5f0; --muted:#8fb0a4;
+  --accent:#34d399; --accent-ink:#04261b; --gold:#fbbf24;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  background:var(--tg-theme-bg-color,var(--bg)); color:var(--text);
+  font-family:system-ui,-apple-system,"Noto Sans Bengali","Segoe UI",sans-serif;
+  padding:env(safe-area-inset-top,0) 16px calc(env(safe-area-inset-bottom,0px) + 16px);
+  max-width:480px;margin:0 auto;
+}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 0 8px}
+header h1{font-size:18px;font-weight:700}
+.user{font-size:13px;color:var(--muted)}
+.balance{
+  background:var(--card);border:1px solid var(--line);border-radius:22px;
+  padding:22px 20px;margin:10px 0 16px;text-align:center;
+}
+.balance small{color:var(--muted);font-size:13px}
+.balance .coins{font-size:44px;font-weight:800;color:var(--gold);margin:6px 0 2px;letter-spacing:-1px}
+.balance .usd{font-size:13px;color:var(--muted)}
+.stats{display:flex;gap:10px;margin-bottom:16px}
+.stat{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:12px;color:var(--muted)}
+.watch{
+  width:100%;border:0;border-radius:18px;padding:18px;font-size:17px;font-weight:700;
+  background:var(--accent);color:var(--accent-ink);cursor:pointer;transition:transform .12s,opacity .2s;
+}
+.watch:active{transform:scale(.97)}
+.watch:disabled{opacity:.45;cursor:not-allowed}
+.hint{text-align:center;font-size:13px;color:var(--muted);margin:10px 0 22px;min-height:18px}
+h2{font-size:15px;margin:6px 0 10px}
+.task{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px;
+}
+.task .t{font-size:14px}
+.task .t small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.task button{
+  border:1px solid var(--accent);background:transparent;color:var(--accent);
+  border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;
+}
+.task button:disabled{opacity:.4;border-color:var(--line);color:var(--muted)}
+.withdraw{
+  width:100%;margin-top:14px;border:1px solid var(--line);background:transparent;color:var(--text);
+  border-radius:14px;padding:14px;font-size:15px;cursor:pointer;
+}
+.toast{
+  position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);transform:translateX(-50%) translateY(20px);
+  background:#fff;color:#111;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;
+  opacity:0;pointer-events:none;transition:all .25s;max-width:90%;text-align:center;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Earn Rewards</h1>
+  <div class="user" id="user">অতিথি</div>
+</header>
+
+<section class="balance">
+  <small>তোমার ব্যালেন্স</small>
+  <div class="coins"><span id="coins">0</span> 🪙</div>
+  <div class="usd" id="usd">≈ $0.00</div>
+</section>
+
+<section class="stats">
+  <div class="stat"><b id="today">0</b><span>আজকের অ্যাড</span></div>
+  <div class="stat"><b id="left">0</b><span>বাকি লিমিট</span></div>
+  <div class="stat"><b id="total">0</b><span>মোট অ্যাড</span></div>
+</section>
+
+<button class="watch" id="watchBtn">▶ অ্যাড দেখো, কয়েন পাও</button>
+<div class="hint" id="hint"></div>
+
+<h2>টাস্ক</h2>
+<div id="tasks"></div>
+
+<button class="withdraw" id="withdrawBtn">টাকা তোলো</button>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============ সেটিংস (এখানে বদলাও) ============ */
+const CONFIG = {
+  ZONE_ID: "12379096",       // Monetag zone id, script এর data-zone এর মান
+  REWARD: 10,                // প্রতি অ্যাডে কয়েন
+  COOLDOWN_SEC: 30,          // দুই অ্যাডের মাঝে অপেক্ষা
+  DAILY_LIMIT: 20,           // দিনে সর্বোচ্চ অ্যাড
+  COINS_PER_USD: 1000,       // ১০০০ কয়েন = $১
+  MIN_WITHDRAW_COINS: 5000,  // সর্বনিম্ন উইথড্র
+  TASKS: [                   // এক্সট্রা টাস্ক: প্রতিটা অ্যাড দেখলেই বোনাস
+    {id:"t1", title:"বোনাস টাস্ক ১", reward:25},
+    {id:"t2", title:"বোনাস টাস্ক ২", reward:25},
+    {id:"t3", title:"বোনাস টাস্ক ৩", reward:50}
+  ]
+};
+/* ================================================ */
+
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const $ = id => document.getElementById(id);
+const todayKey = () => new Date().toISOString().slice(0,10);
+const KEY = "earn_state_v1";
+
+let state = { coins:0, total:0, day:todayKey(), today:0, last:0, doneTasks:{} };
+try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)||"{}")); } catch(e){}
+if (state.day !== todayKey()) { state.day = todayKey(); state.today = 0; state.doneTasks = {}; }
+
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove("show"), 2200);
+}
+
+/* Monetag এর অ্যাড ফাংশন: script এ data-sdk="show_XXXX" থাকলে window.show_XXXX তৈরি হয় */
+function adFn(){ return window["show_" + CONFIG.ZONE_ID]; }
+
+function showAd(){
+  const fn = adFn();
+  if (typeof fn !== "function") {
+    return Promise.reject(new Error("Monetag script লোড হয়নি বা ZONE_ID ভুল"));
+  }
+  return fn();   // অ্যাড শেষ পর্যন্ত দেখলে promise resolve হয়
+}
+
+function remainingCooldown(){
+  return Math.max(0, Math.ceil((state.last + CONFIG.COOLDOWN_SEC*1000 - Date.now())/1000));
+}
+
+function render(){
+  $("coins").textContent = state.coins.toLocaleString();
+  $("usd").textContent = "≈ $" + (state.coins / CONFIG.COINS_PER_USD).toFixed(2);
+  $("today").textContent = state.today;
+  $("total").textContent = state.total;
+  $("left").textContent = Math.max(0, CONFIG.DAILY_LIMIT - state.today);
+
+  const cd = remainingCooldown();
+  const limitHit = state.today >= CONFIG.DAILY_LIMIT;
+  const btn = $("watchBtn");
+  btn.disabled = cd > 0 || limitHit || busy;
+  $("hint").textContent = limitHit ? "আজকের লিমিট শেষ, কাল আবার এসো"
+                        : cd > 0 ? ("পরের অ্যাড " + cd + " সেকেন্ড পরে")
+                        : "প্রতি অ্যাডে +" + CONFIG.REWARD + " কয়েন";
+
+  $("tasks").innerHTML = "";
+  CONFIG.TASKS.forEach(t=>{
+    const done = !!state.doneTasks[t.id];
+    const el = document.createElement("div");
+    el.className = "task";
+    el.innerHTML = '<div class="t">'+t.title+'<small>+'+t.reward+' কয়েন</small></div>';
+    const b = document.createElement("button");
+    b.textContent = done ? "সম্পন্ন ✓" : "অ্যাড দেখো";
+    b.disabled = done || busy || cd > 0;
+    b.onclick = () => run(t.reward, t.id);
+    el.appendChild(b);
+    $("tasks").appendChild(el);
+  });
+}
+
+let busy = false;
+async function run(reward, taskId){
+  if (busy) return;
+  if (remainingCooldown() > 0) return;
+  if (!taskId && state.today >= CONFIG.DAILY_LIMIT) return;
+  busy = true; render();
+  try {
+    await showAd();
+    state.coins += reward;
+    state.total += 1;
+    if (taskId) state.doneTasks[taskId] = true; else state.today += 1;
+    state.last = Date.now();
+    save();
+    toast("+" + reward + " কয়েন পেয়েছ 🎉");
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+  } catch (e) {
+    toast("অ্যাড দেখানো যায়নি, আবার চেষ্টা করো");
+    console.error(e);
+  }
+  busy = false; render();
+}
+
+$("watchBtn").onclick = () => run(CONFIG.REWARD, null);
+
+$("withdrawBtn").onclick = () => {
+  if (state.coins < CONFIG.MIN_WITHDRAW_COINS) {
+    toast("কমপক্ষে " + CONFIG.MIN_WITHDRAW_COINS.toLocaleString() + " কয়েন লাগবে");
+    return;
+  }
+  toast("উইথড্র রিকোয়েস্ট পাঠানো হবে (সার্ভার যোগ করতে হবে)");
+};
+
+/* ইউজারের নাম */
+if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+  const u = tg.initDataUnsafe.user;
+  $("user").textContent = "👤 " + (u.first_name || u.username || "");
+}
+
+render();
+setInterval(()=>{ if (remainingCooldown() >= 0 && !busy) render(); }, 1000);
+</script>
+</body>
+</html>
+  
+
+
+
+
